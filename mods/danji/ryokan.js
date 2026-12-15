@@ -92,7 +92,7 @@ export function facadeRyokan(ctx, h, { lit, L, roomCells }) {
 // a lantern every so often along the slatted face. Steam from the baths rises behind.
 export function crownRyokan(ctx) {
   const { u, p, cells } = ctx;
-  const TOP = 4, EAVE = 18, FACE = 6, h = EAVE + 3 + FACE;
+  const TOP = 4, EAVE = 18, FACE = 10, h = EAVE + 3 + FACE;
   const n = Math.floor(cells);
   const inset = (y) => Math.round((EAVE - 1 - y) * 1.5);
   const out = [];
@@ -127,7 +127,7 @@ export function crownRyokan(ctx) {
     out.push(rect(u, cx - hw, y, 2 * hw, 0.5, p.wood));
   }
   out.push(rect(u, cx - HW, EAVE - 3, 2 * HW, 1, p.woodLight), rect(u, cx - 1.5, AP + 2, 3, 2.5, p.gold), rect(u, cx - 0.5, AP + 4.5, 1, 1, p.gold));
-  // The eaves and the slatted face under them, lanterns along it.
+  // The eaves and the slatted face under them, lanterns along it (FACE holds a whole lantern and its glow after dark: 2..13).
   out.push(rect(u, 0, EAVE, cells, 1, p.woodLight), rect(u, 0, EAVE + 1, cells, 1.5, p.wood));
   for (let x = 0.75; x < cells; x += 2) out.push(rect(u, x, EAVE + 1.25, 1, 1, p.rafterEnd));
   out.push(band(ctx, EAVE + 3, FACE, p.wall), ...bodyTexture(ctx, EAVE + 3, FACE), ...walls(ctx, EAVE + 3, FACE),
