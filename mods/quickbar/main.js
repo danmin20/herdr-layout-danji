@@ -132,7 +132,12 @@ export default class QuickBar extends View {
       const m = l.match(CODEX_LINE);
       if (!m) continue;
       const model = models.find((x) => x.name.toLowerCase() === m[1].toLowerCase() || x.slug === m[1].toLowerCase());
-      return { addr, codex: true, model: model?.name ?? m[1], slug: model?.slug ?? null, effort: m[2] };
+      const seen = { addr, codex: true, model: model?.name ?? m[1], slug: model?.slug ?? null, effort: m[2] };
+      // Just picked: show the pick until the screen says so too (or 6 seconds pass).
+      const want = this.expect;
+      if (want?.addr === addr && Date.now() < want.until && (want.info.slug !== seen.slug || (want.level && want.level !== seen.effort))) return want.info;
+      this.expect = null;
+      return seen;
     }
     // Not on screen now (a list or a dialog covers it): keep what was read last.
     return this.info?.addr === addr ? this.info : null;
@@ -170,11 +175,27 @@ export default class QuickBar extends View {
   }
 
   // Codex: a model keeps the effort it has when it supports it; an effort alone keeps the model.
-  sendCodex(info, slug, effort) {
+  // The bar shows the pick at once, then reads the screen again as soon as Codex has it.
+  sendCodex(info, slug, effort, cx) {
+    const a = current();
+    const line = (level) => `/model${slug ? ` ${slug}` : ""}${level ? ` --reasoning=${level}` : ""}`;
     const model = slug ? this.codexList?.find((m) => m.slug === slug) : null;
     const keep = !effort && model && model.efforts.includes(info.effort) ? info.effort : null;
     const level = effort ?? keep;
-    return this.send(`/model${slug ? ` ${slug}` : ""}${level ? ` --reasoning=${level}` : ""}`);
+    // Busy: send() says so and changes nothing.
+    if (!a || (a.status !== "idle" && a.status !== "done")) { this.send(line(level)); return; }
+    // A model without the current effort starts on its own default, which only the screen knows.
+    const next = { ...info, ...(model ? { slug: model.slug, model: model.name } : {}), effort: level ?? "…" };
+    this.expect = { addr: info.addr, info: next, level, until: Date.now() + 6000 };
+    this.info = next;
+    cx.spawn(async (cx) => {
+      await this.send(line(level));
+      for (const ms of [300, 700, 1500]) {
+        await new Promise((ok) => cx.timer.after(ms, () => ok()));
+        await this.load(cx);
+        if (!this.expect) break;
+      }
+    });
   }
 
   render() {
@@ -186,7 +207,7 @@ export default class QuickBar extends View {
       .hover((s) => s.bg(t.hover).text_color(t.foreground)).tooltip(tip);
     const item = (id, label, on, pick) => h_flex().id(id).h(24).px(8).gap(6).items_center().rounded(5).cursor_pointer()
       .text_size(12).text_color(t.foreground).hover((s) => s.bg(t.hover))
-      .on_click((_e, cx) => { this.open = null; pick(); cx.notify(); })
+      .on_click((_e, cx) => { this.open = null; pick(cx); cx.notify(); })
       .child(div().flex_1().child(label)).when(on, (el) => el.child(div().text_color(t.accent).child("✓")));
     const menu = (id, items) => v_flex().id(`${id}-list`).w(140).p(4).gap(1).bg(t.popover).rounded(8).border(1).border_color(t.border)
       .on_hover((h, cx) => { if (!h) cx.timer.after(400, (cx) => { if (this.open === id) { this.open = null; cx.notify(); } }); })
@@ -205,9 +226,9 @@ export default class QuickBar extends View {
         : info.codex
         ? [
           chip("model", info.model, "Change this session's model (this session only)", (this.codexList ?? []).map((m) => item(`model-${m.slug}`, m.name,
-            m.slug === info.slug, () => this.sendCodex(info, m.slug, null)))),
+            m.slug === info.slug, (cx) => this.sendCodex(info, m.slug, null, cx)))),
           chip("effort", info.effort, "Change this session's effort (this session only)", (codexModel?.efforts ?? [info.effort]).map((e) => item(`effort-${e}`, e,
-            e === info.effort, () => this.sendCodex(info, null, e)))),
+            e === info.effort, (cx) => this.sendCodex(info, null, e, cx)))),
         ]
         : [
           chip("model", info.model, "Change this session's model", MODELS.map((m) => item(`model-${m.key}`, m.label, m.key === modelKey,
