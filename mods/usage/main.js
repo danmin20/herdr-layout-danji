@@ -63,8 +63,12 @@ const SOURCES = [
       const d = JSON.parse(r.stdout.trim().split("\n").pop());
       if (d.error) throw new Error(String(d.error.message ?? "Codex error"));
       const rl = d.result?.rateLimitsByLimitId?.codex ?? d.result?.rateLimits;
-      if (rl?.rateLimitReachedType) return { fiveHour: codexLimit(rl.primary), sevenDay: codexLimit(rl.secondary), reached: true };
-      return { fiveHour: codexLimit(rl?.primary), sevenDay: codexLimit(rl?.secondary) };
+      // Which slot a window takes comes from its length, not from primary/secondary: on a plan with only
+      // a weekly limit (Pro), the weekly window comes as primary and secondary is null.
+      const wins = [codexLimit(rl?.primary), codexLimit(rl?.secondary)].filter(Boolean);
+      const short = wins.find((w) => w.mins && w.mins < 1440);
+      const long = wins.find((w) => w !== short);
+      return { fiveHour: short ?? null, sevenDay: long ?? null, onlyKnown: true, ...(rl?.rateLimitReachedType ? { reached: true } : {}) };
     },
   },
 ];
@@ -148,17 +152,20 @@ export default class Usage extends View {
       const st = this.state[s.id], d = st.data;
       const five = d?.fiveHour, week = d?.sevenDay;
       const tip = d
-        ? `${s.name} ${tagOf(five, "5h")} limit ${five ? `${five.pct}%` : "--"}${five?.resetsAt ? ` (resets ${hm(five.resetsAt)})` : ""}`
-          + ` · Weekly limit ${week ? `${week.pct}%` : "--"}${week?.resetsAt ? ` (resets ${md(week.resetsAt)})` : ""}`
+        ? [
+          (five || !d.onlyKnown) && `${s.name} ${tagOf(five, "5h")} limit ${five ? `${five.pct}%` : "--"}${five?.resetsAt ? ` (resets ${hm(five.resetsAt)})` : ""}`,
+          (week || !d.onlyKnown) && `${five || !d.onlyKnown ? "Weekly" : `${s.name} weekly`} limit ${week ? `${week.pct}%` : "--"}${week?.resetsAt ? ` (resets ${md(week.resetsAt)})` : ""}`,
+        ].filter(Boolean).join(" · ")
           + `${d.reached ? " · Limit reached" : ""}${st.limited ? " · Rate limited" : st.failed ? ` · Last refresh failed: ${st.failed}` : ""} · Click to refresh`
         : `${s.name} usage${st.failed ? `: ${st.failed}` : ""} · Click to refresh`;
       const body = !d
         ? [div().text_size(11).text_color(st.failed ? t.blocked : t.dim).child(st.loading ? "…" : st.limited ? "Rate limited" : st.failed ? "Failed" : "Check")]
+        // Codex shows only the windows the plan has; Claude always has both, so a gap there shows as "--".
         : [
-          part(`${s.id}-5h`, tagOf(five, "5h"), five, hm),
-          div().w(1).h(12).bg(t.border),
-          part(`${s.id}-7d`, tagOf(week, "7d"), week, md),
-        ];
+          (five || !d.onlyKnown) && part(`${s.id}-5h`, tagOf(five, "5h"), five, hm),
+          (five || !d.onlyKnown) && (week || !d.onlyKnown) && div().w(1).h(12).bg(t.border),
+          (week || !d.onlyKnown) && part(`${s.id}-7d`, tagOf(week, "7d"), week, md),
+        ].filter(Boolean);
       return h_flex().id(`usage-${s.id}`).gap(6).items_center().flex_none().tooltip(tip)
         .when(st.loading, (el) => el.opacity(0.55))
         .child(image(s.icon).size(12).flex_none())
