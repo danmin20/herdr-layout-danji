@@ -1,6 +1,6 @@
-// The bottom-left bar: the focused Claude session's model and effort, each a button that
-// opens a list to change it (typed into the session as /model and /effort, only while it
-// is idle), then the model-presets and worktree-cleanup dialogs and the PR and Jira panels.
+// The bottom-left bar: the focused Claude or Codex session's model and effort, each a button that
+// opens a list to change it (typed into the session, only while it is idle: /model and /effort
+// for Claude, `/model <slug> --reasoning=<level>` for Codex, which keeps it for that session only), then the model-presets and worktree-cleanup dialogs and the PR and Jira panels.
 // Worktrees shows the cleanup worker's progress while it runs (the work goes on with its window
 // closed) and a toast when a removal ends.
 //
@@ -9,6 +9,9 @@
 // to ~/.local/state/herdr-claude/<terminal>.json for a session running in a Herdr
 // terminal, and session-<id>.json for every session. A tab running `claude attach <id>`
 // (a background session) is matched through the process under its shell.
+// Codex writes nothing before its first turn, so its model and effort come from the line under its
+// prompt ("GPT-6.2-Sol high · ~/folder"), read from the screen while it has focus; its models and
+// their efforts from Codex's own list (~/.codex/models_cache.json).
 import { View, div } from "gpui-kit";
 import { h_flex, v_flex, Popup } from "gpui-base";
 import { theme, run, agents, hc, exec, home, appHome, readTextFile, watchFolder, notify, checking } from "herdr";
@@ -21,6 +24,7 @@ const MODELS = [
   { key: "claude-fable-5-2", label: "Fable", wide: true },
 ];
 const EFFORTS = ["low", "medium", "high", "xhigh"];
+const CODEX_LINE = /^\s*(\S(?:.*?\S)?)\s+(minimal|low|medium|high|xhigh|max|ultra|persistent)\s+·\s/;
 
 // A button that opens a mod (`mod`) shows only while that mod is installed.
 const ACTIONS = [
@@ -30,8 +34,8 @@ const ACTIONS = [
   { id: "jira", label: "Jira", tip: "Show or hide the Jira panel", command: "layout.toggle", args: { id: "jira" } },
 ];
 
-// The focused Claude Code agent, if the focus is on one.
-const current = () => agents().find((a) => a.focused && a.app === "claude-code") ?? null;
+// The focused Claude Code or Codex agent, if the focus is on one.
+const current = () => agents().find((a) => a.focused && (a.app === "claude-code" || a.app === "codex")) ?? null;
 
 export default class QuickBar extends View {
   init(_props, cx) {
@@ -79,6 +83,8 @@ export default class QuickBar extends View {
       const a = current();
       if ((a?.address ?? null) !== this.addr) { this.addr = a?.address ?? null; cx.spawn((cx) => this.load(cx)); }
     });
+    // Codex has no file to watch: its screen is read again every few seconds while it has focus.
+    cx.timer.every(4000, (cx) => { if (current()?.app === "codex") cx.spawn((cx) => this.load(cx)); });
     cx.spawn(async (cx) => {
       await this.load(cx);
       for (;;) {
@@ -105,10 +111,39 @@ export default class QuickBar extends View {
     } catch { return null; }
   }
 
+  // Codex's models that its picker lists: { slug, name, efforts }.
+  async codexModels() {
+    if (this.codexList?.length) return this.codexList;
+    try {
+      const d = JSON.parse(await readTextFile(`${home()}/.codex/models_cache.json`));
+      this.codexList = (d.models ?? []).filter((m) => m.visibility === "list" && m.slug).map((m) => ({
+        slug: m.slug, name: m.display_name ?? m.slug,
+        efforts: (m.supported_reasoning_levels ?? []).map((x) => x?.effort ?? x).filter((x) => typeof x === "string"),
+      }));
+    } catch { this.codexList = []; }
+    return this.codexList;
+  }
+
+  async loadCodex(addr) {
+    const models = await this.codexModels();
+    const r = await hc(["read", addr]).catch(() => null);
+    const lines = (r?.stdout ?? "").split("\n").reverse();
+    for (const l of lines) {
+      const m = l.match(CODEX_LINE);
+      if (!m) continue;
+      const model = models.find((x) => x.name.toLowerCase() === m[1].toLowerCase() || x.slug === m[1].toLowerCase());
+      return { addr, codex: true, model: model?.name ?? m[1], slug: model?.slug ?? null, effort: m[2] };
+    }
+    // Not on screen now (a list or a dialog covers it): keep what was read last.
+    return this.info?.addr === addr ? this.info : null;
+  }
+
   async load(cx) {
     const addr = this.addr;
     let info = null;
-    if (addr) {
+    if (addr && agents().find((a) => a.address === addr)?.app === "codex") {
+      info = await this.loadCodex(addr);
+    } else if (addr) {
       const path = await this.fileOf(addr);
       const text = path ? await readTextFile(path) : null;
       try {
@@ -134,6 +169,14 @@ export default class QuickBar extends View {
     if (r.code !== 0) notify({ title: "Couldn't send it", body: (r.stderr || r.stdout).trim().slice(0, 200) });
   }
 
+  // Codex: a model keeps the effort it has when it supports it; an effort alone keeps the model.
+  sendCodex(info, slug, effort) {
+    const model = slug ? this.codexList?.find((m) => m.slug === slug) : null;
+    const keep = !effort && model && model.efforts.includes(info.effort) ? info.effort : null;
+    const level = effort ?? keep;
+    return this.send(`/model${slug ? ` ${slug}` : ""}${level ? ` --reasoning=${level}` : ""}`);
+  }
+
   render() {
     const t = theme();
     const a = current();
@@ -154,10 +197,18 @@ export default class QuickBar extends View {
       .child(div().text_color(t.foreground).child(label)).child(div().text_color(t.dim).child("▾")))
       .anchor("bottom_left").when(this.open === id, (el) => el.content(menu(id, items)));
     const modelKey = info ? MODELS.find((m) => info.model.toLowerCase().includes(m.label.toLowerCase()))?.key : null;
+    const codexModel = info?.codex ? (this.codexList ?? []).find((m) => m.slug === info.slug) : null;
     const session = !a
-      ? [div().text_size(11).text_color(t.dim).child("Not a Claude session")]
+      ? [div().text_size(11).text_color(t.dim).child("Not a Claude or Codex session")]
       : !info
         ? [div().text_size(11).text_color(t.dim).child("Waiting for the model…")]
+        : info.codex
+        ? [
+          chip("model", info.model, "Change this session's model (this session only)", (this.codexList ?? []).map((m) => item(`model-${m.slug}`, m.name,
+            m.slug === info.slug, () => this.sendCodex(info, m.slug, null)))),
+          chip("effort", info.effort, "Change this session's effort (this session only)", (codexModel?.efforts ?? [info.effort]).map((e) => item(`effort-${e}`, e,
+            e === info.effort, () => this.sendCodex(info, null, e)))),
+        ]
         : [
           chip("model", info.model, "Change this session's model", MODELS.map((m) => item(`model-${m.key}`, m.label, m.key === modelKey,
             () => this.send(`/model ${m.key}${m.wide && info.wide ? "[1m]" : ""}`)))),
