@@ -8,7 +8,7 @@ the Korean and Japanese countryside, Jeju, Tokyo, Hong Kong, Las Vegas, New York
 Prague, Santorini, Reykjavik) picks the building and the
 office's furniture. The sky follows the town's real sunrise and sunset, and the season follows the
 date. On the right are a GitHub PR panel and a Jira panel. The bottom row holds a model and effort bar
-for the focused Claude session and a Claude plan usage meter. Cmd-T opens a small "New tab" chooser.
+for the focused Claude session and a Claude and Codex plan usage meter. Cmd-T opens a small "New tab" chooser.
 The UI text is English. The secretary itself writes Korean, as its CLAUDE.md says.
 
 ![Danji](preview.png)
@@ -31,7 +31,7 @@ The UI text is English. The secretary itself writes Korean, as its CLAUDE.md say
   - The shipped Files/Changes panel, 368px (min 280, max 900), hidden until opened.
   - **Side column**, 340px: the PR panel (weight 3) over the Jira panel (weight 2). The layout
     option "Work panels" hides the column.
-  - **Status row**, 28px: the quickbar (380px), the usage meter (340px), then the shipped
+  - **Status row**, 28px: the quickbar (380px), the usage meter (640px), then the shipped
     `workspace-status` taking the rest.
 - There is no title bar. The traffic lights sit at (12, 16), and 1px dividers use the `border`
   color.
@@ -330,12 +330,15 @@ little body holding a clipboard.
   - Without a Claude session it reads "Not a Claude session", and "Waiting for the model…" until the
     status line has reported.
   - Worktrees shows only when a `worktree-cleanup` mod is installed.
-- **Usage meter**: a 20px pill with two parts, "5h" and "7d". Each part has:
-  - A 9px tag box.
-  - A 44x5px bar: green `#a3d0b1` under 50%, amber `#e6cb8c` from 50%, red `#e8736b` from 80%.
-  - The percent, and `→ HH:MM` (5h) or `→ M/D` (7d) for the reset.
-  - The pill ends in ↻. Before any data it reads "Check" ("Claude usage…" while loading). After a
-    429 it adds an amber "Rate limited".
+- **Usage meter**: a 20px pill with a group for Claude, then a 1px divider and a group for Codex.
+  - Each group starts with the agent's 12px icon (Herdr's `icons/claude.svg`, `icons/codex.svg`),
+    then two parts, "5h" and "7d". Each part has:
+    - A 9px tag box.
+    - A 34x5px bar: green `#a3d0b1` under 50%, amber `#e6cb8c` from 50%, red `#e8736b` from 80%.
+    - The percent, and `→ HH:MM` (5h) or `→ M/D` (7d) for the reset.
+  - The Codex group shows only where there is a `codex` command.
+  - The pill ends in ↻. Before any data a group reads "Check" ("…" while loading, "Failed" in the
+    blocked color). After a 429 Claude's group adds an amber "Rate limited".
 
 ## How it behaves
 
@@ -521,10 +524,10 @@ lit at night while anyone in it is not idle.
 - **usage**:
   - Refreshes once on start, then every 15 minutes, checked each minute and skipped while the window
     is hidden.
-  - A click or the palette's "Claude usage: refresh" (`usage.refresh`) refreshes now, at most once a
+  - A click or the palette's "Usage: refresh" (`usage.refresh`) refreshes both now, at most once a
     minute.
-  - A failed refresh keeps the last numbers and puts the reason in the tooltip. The tooltip spells
-    out both limits and their reset times.
+  - A failed refresh keeps the last numbers and puts the reason in the tooltip. Each group's
+    tooltip spells out both limits and their reset times.
 - **model-presets**: opened from the palette's "Model presets" or the quickbar's Presets. It acts on
   the Claude session that had focus.
   - Apply types `/model` then `/effort` while it is idle, shows a "Model changed" toast and closes.
@@ -571,7 +574,7 @@ root row (titlebar none, traffic_lights [12,16], terminal_padding [14,12], divid
    │  ├─ main         block tab "active", pane header sheet-pane 32px, radius 10, gap 4, lone
    │  ├─ panel column 368px (280–900) hidden → panel-body stack: files, changes
    │  └─ side column 340px → prs (github-prs, weight 3), jira (jira, weight 2)
-   └─ status-row row 28px → quickbar {bare: true} 380px, usage 340px, status (workspace-status) weight 1
+   └─ status-row row 28px → quickbar {bare: true} 380px, usage 640px, status (workspace-status) weight 1
 ```
 
 - Options:
@@ -782,7 +785,17 @@ review decision, head branch, repo and the last commit's `statusCheckRollup`. It
 - The mod reads `five_hour` and `seven_day` (`utilization`, `resets_at`) and shares `usage.claude` =
   `{fiveHour: {pct, resetsAt}, sevenDay: {pct, resetsAt}, at}`. It starts from that shared value on
   reload.
-- Palette: "Claude usage: refresh".
+- `exec /bin/bash mods/usage/codex.sh`:
+  - Finds `codex` on the PATH, or in `/opt/homebrew/bin`, `/usr/local/bin` or `~/.local/bin`. It
+    exits 3 with `NO_CODEX` when there is none, and the Codex group is not shown.
+  - Starts Codex's own app server (`codex app-server`, JSON-RPC over stdio) with `perl`'s `open2`,
+    sends `initialize`, `initialized` and `account/rateLimits/read`, prints the answer's line and
+    stops the server. 20 s limit. Codex signs in with its own login (`~/.codex`); no token passes
+    through the script.
+- The mod reads `rateLimitsByLimitId.codex` (else `rateLimits`): `primary` and `secondary`
+  (`usedPercent`, `windowDurationMins`, `resetsAt` in seconds). The tags come from the window length
+  (300 minutes is "5h", 10080 is "7d"). It shares `usage.codex` in the same shape as `usage.claude`.
+- Palette: "Usage: refresh".
 
 #### model-presets
 
@@ -863,7 +876,8 @@ and then calls `closeOverlay(props().overlay)`.
 The recipe and any installer must tell the person:
 
 - **Network**:
-  - usage calls `api.anthropic.com` with Claude Code's own OAuth token.
+  - usage calls `api.anthropic.com` with Claude Code's own OAuth token, and asks Codex's app server
+    for the Codex limits (Codex calls OpenAI with its own login).
   - jira calls the person's Jira site.
   - github-prs calls GitHub through `gh`, and so does Danji's "Open on GitHub".
   - The secretary is a live Claude Code session. Its CLAUDE.md asks it to check calendar, Jira, PRs
@@ -884,7 +898,7 @@ The recipe and any installer must tell the person:
   | github-prs | `gh`, `open` |
   | jira | `bash`, `zsh`, `curl`, `pbcopy`, `open` |
   | quickbar | `hc`, `ps`, `ls`, `/bin/mkdir`, `/bin/kill -0` |
-  | usage | `bash`, `perl`, `security`, `plutil`, `curl` |
+  | usage | `bash`, `perl`, `security`, `plutil`, `curl`, `codex` (when installed) |
   | model-presets | `hc` |
   | reopen-tab | `hc` (ls, get, label), `/bin/sh`; its hook `jq`, `ps`, `hc label` |
 
@@ -1003,8 +1017,8 @@ The recipe and any installer must tell the person:
   - The Jira panel lists your issues with PR badges.
   - The quickbar shows the focused Claude session's model and effort (after `claude-status.sh` is
     set), and changing effort types `/effort <level>` into the idle session.
-  - The usage meter shows `5h` and `7d` percentages with reset times. A click refreshes it, but not
-    twice within 60 s.
+  - The usage meter shows `5h` and `7d` percentages with reset times for Claude, and for Codex when
+    it is installed. A click refreshes it, but not twice within 60 s.
   - Cmd-T opens "New tab" with your installed agents and Terminal, and `T` opens a plain tab.
   - In a Claude tab, send one message and close the tab. Cmd-Shift-T opens it again at the end of
     its space, running `claude --resume <id>` and showing that message. Pressed again, it opens the

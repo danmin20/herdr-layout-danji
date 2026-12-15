@@ -106,7 +106,7 @@
           "size": { "px": 28 },
           "children": [
             { "id": "quickbar", "type": "block", "content": { "mod": "quickbar", "props": { "bare": true } }, "size": { "px": 380 } },
-            { "id": "usage", "type": "block", "content": { "mod": "usage" }, "size": { "px": 340 } },
+            { "id": "usage", "type": "block", "content": { "mod": "usage" }, "size": { "px": 640 } },
             { "id": "status", "type": "block", "content": { "mod": "workspace-status" }, "size": { "weight": 1 } }
           ]
         }

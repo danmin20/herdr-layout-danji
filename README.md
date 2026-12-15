@@ -51,7 +51,7 @@ Herdr 에이전트한테 "github.com/danmin20/herdr-layout-danji 레이아웃 �
 
 **face-editor** 비서 얼굴 그림판. 남자·여자·고양이·강아지 중에 고르고 그 위에 직접 칠할 수 있습니다.
 
-**usage** Claude 요금제 5시간·주간 사용량 막대.
+**usage** Claude와 Codex 요금제의 5시간·주간 사용량 막대. Codex는 `codex` 명령이 있을 때만 보입니다.
 
 **github-prs**, **jira** 내 PR과 내 Jira 이슈 패널. Jira 이슈의 +를 누르면 그 이슈만의 워크트리와 스페이스를
 만들고, Claude가 티켓을 읽고 계획부터 제안합니다.
@@ -80,7 +80,7 @@ Herdr 에이전트한테 "github.com/danmin20/herdr-layout-danji 레이아웃 �
 
 // 모델 바와 사용량 막대 (28px 높이 row에)
 { "id": "quickbar", "type": "block", "content": { "mod": "quickbar", "props": { "bare": true } }, "size": { "px": 380 } }
-{ "id": "usage", "type": "block", "content": { "mod": "usage" }, "size": { "px": 340 } }
+{ "id": "usage", "type": "block", "content": { "mod": "usage" }, "size": { "px": 640 } }
 ```
 
 quickbar에 지금 모델을 띄우려면 `~/.claude/settings.json`의 `statusLine` 명령을
